@@ -1,0 +1,614 @@
+\chapter{Literature Review}
+
+This chapter reviews the body of knowledge relevant to the three core contributions
+of this thesis: a synthesized \gls{pqc} performance measurement framework,
+\gls{pqc}-specific resource exhaustion attack modeling, and multi-layer network
+defense. Section~\ref{sec:review} systematically examines prior studies across
+six thematic areas. Section~\ref{sec:summary} synthesizes the literature and
+identifies research gaps. Section~\ref{sec:contribution} formally positions the
+contributions of this study relative to the existing literature.
+
+% ============================================================
+\section{Review of Previous Studies}
+\label{sec:review}
+% ============================================================
+
+\subsection{Quantum Computing Threats to Classical Cryptography}
+
+The security of widely deployed public-key cryptographic systems rests on
+computational problems believed to be intractable for classical computers.
+\gls{rsa} derives its security from the difficulty of factoring large integers,
+while \gls{ecc} relies on the hardness of the elliptic curve discrete logarithm
+problem \cite{R5}. Both assumptions are fundamentally undermined by Shor's
+algorithm \cite{R1}, which solves integer factorization and discrete logarithm
+problems in $O((\log N)^3)$ time on a quantum computer --- an exponential speedup
+over the best known classical algorithms. This means that a cryptographically
+relevant quantum computer could break RSA-2048 in hours rather than the billions
+of years required by classical hardware.
+
+Grover's algorithm \cite{R2} further demonstrates that quantum computers can
+search an unstructured database of $N$ elements in $O(\sqrt{N})$ operations,
+providing a quadratic speedup that effectively halves the security level of
+symmetric-key algorithms. As a result, a 128-bit AES key provides only
+approximately 64 bits of quantum security, necessitating migration to 256-bit
+key lengths \cite{R3}. Unlike Shor's algorithm, Grover's attack does not
+completely break symmetric cryptography but significantly weakens it, and the
+remedy is straightforward: doubling the key length.
+
+The cryptographic community has widely acknowledged that the deployment of
+\gls{crqc} would render the entirety of currently deployed \gls{rsa} and
+\gls{ecc} infrastructure insecure \cite{R1, R2}. While the timeline for
+\gls{crqc} availability remains uncertain, the concept of ``harvest now, decrypt
+later'' attacks --- where adversaries collect encrypted data today to decrypt once
+quantum computers become available --- justifies urgent transition to
+quantum-resistant cryptography \cite{R3, R4}.
+
+\subsection{Post-Quantum Cryptography: Standards and Algorithms}
+
+\subsubsection{NIST PQC Standardization Process}
+
+In 2016, \gls{nist} launched a public competition to standardize post-quantum
+cryptographic algorithms \cite{R3}. The process attracted 69 initial submissions
+from cryptographers worldwide and proceeded through multiple rounds of public
+evaluation assessing security, performance, and implementation characteristics.
+In 2022, \gls{nist} announced four algorithms for standardization. In 2024,
+\gls{nist} formally published four standards: \gls{fips} 203 (\gls{mlkem} /
+Kyber) \cite{R3}, \gls{fips} 204 (\gls{mldsa} / Dilithium) \cite{R4}, \gls{fips}
+205 (SLH-DSA / SPHINCS+), and \gls{fips} 206 (FN-DSA / Falcon). Among these,
+\gls{mlkem} and \gls{mldsa} are the primary algorithms recommended for
+general-purpose \gls{kem} and digital signature applications respectively, and
+are the focus of this study due to their balance of security and computational
+efficiency.
+
+\subsubsection{ML-KEM (Kyber): Module Lattice-based Key Encapsulation}
+
+\gls{mlkem}, standardized in \gls{fips} 203 \cite{R3}, is a lattice-based
+\gls{kem} whose security relies on the \gls{mlwe} problem --- a variant of the
+Learning With Errors (LWE) problem operating over polynomial rings. The hardness
+of \gls{mlwe} is believed to be resistant to both classical and quantum attacks.
+The \gls{kem} operates in three steps: KeyGen (generating a public/private key
+pair), Encapsulate (generating a shared secret and ciphertext using the recipient's
+public key), and Decapsulate (recovering the shared secret from the ciphertext
+using the private key).
+
+The original Kyber specification \cite{R14} provides three security levels:
+Kyber-512 (\gls{nist} Level 1), Kyber-768 (\gls{nist} Level 3), and Kyber-1024
+(\gls{nist} Level 5). As reported by Bos et al. \cite{R14}, on an x86-64 platform
+using AVX2 instructions, Kyber-768 achieves key generation in approximately 79,000
+\gls{cpu} cycles, encapsulation in approximately 82,000 cycles, and decapsulation
+in approximately 85,000 cycles, measured using the SUPERCOP framework \cite{R20}
+at the median of 1,000 iterations on a single \gls{cpu} core.
+
+Table~\ref{tab:kyber_sizes} presents the key and ciphertext sizes for Kyber at
+different security levels \cite{R14, R3}. A critical observation is that the
+Kyber-768 public key (1,184 bytes) and ciphertext (1,088 bytes) both significantly
+exceed the typical sizes of classical \gls{ecdhe} P-256 (64 bytes for both),
+with direct implications for \gls{tcp} fragmentation and \gls{tls} handshake
+overhead.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabular}{|p{3cm}|p{2.5cm}|p{2.5cm}|p{2.5cm}|p{2.5cm}|}
+		\hline
+		\textbf{Parameter Set} & \textbf{NIST Level} & \textbf{Public Key} & \textbf{Secret Key} & \textbf{Ciphertext} \\ \hline
+		Kyber-512  & 1 & 800 bytes   & 1,632 bytes & 768 bytes   \\ \hline
+		Kyber-768  & 3 & 1,184 bytes & 2,400 bytes & 1,088 bytes \\ \hline
+		Kyber-1024 & 5 & 1,568 bytes & 3,168 bytes & 1,568 bytes \\ \hline
+		ECDH P-256 & Classical & 64 bytes & 32 bytes & 64 bytes \\ \hline
+		RSA-2048   & Classical & 256 bytes & 256 bytes & 256 bytes \\ \hline
+	\end{tabular}
+	\caption{\gls{mlkem} (Kyber) Key and Ciphertext Sizes by Security Level Compared to Classical Algorithms \cite{R14, R3}.}
+	\label{tab:kyber_sizes}
+\end{table}
+
+\subsubsection{ML-DSA (Dilithium): Module Lattice-based Digital Signature}
+
+\gls{mldsa}, standardized in \gls{fips} 204 \cite{R4}, is a lattice-based
+digital signature scheme whose security relies on the hardness of both the
+\gls{mlwe} and \gls{msis} problems. The signature algorithm operates in three
+steps: KeyGen, Sign (producing a signature over a message using the private key),
+and Verify (checking a signature against a message and public key). Ducas et al.
+\cite{R15} describe three parameter sets: Dilithium-2 (\gls{nist} Level 2),
+Dilithium-3 (\gls{nist} Level 3), and Dilithium-5 (\gls{nist} Level 5).
+
+For Dilithium-3, the public key is 1,952 bytes and the signature size is 3,293
+bytes --- approximately 46 times larger than an ECDSA P-256 signature (72 bytes)
+and 13 times larger than an RSA-2048 signature (256 bytes) \cite{R15, R14}. This
+size disparity has profound implications for \gls{tls} 1.3 handshakes, where the
+server's certificate and \texttt{CertificateVerify} message must be transmitted
+to the client, potentially requiring multiple \gls{tcp} segments due to \gls{mtu}
+constraints.
+
+Table~\ref{tab:dilithium_sizes} summarizes the Dilithium parameter characteristics
+\cite{R15}.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabular}{|p{3cm}|p{2.5cm}|p{2.5cm}|p{2.5cm}|p{2.5cm}|}
+		\hline
+		\textbf{Parameter Set} & \textbf{NIST Level} & \textbf{Public Key} & \textbf{Secret Key} & \textbf{Signature} \\ \hline
+		Dilithium-2 & 2 & 1,312 bytes & 2,528 bytes & 2,420 bytes \\ \hline
+		Dilithium-3 & 3 & 1,952 bytes & 4,000 bytes & 3,293 bytes \\ \hline
+		Dilithium-5 & 5 & 2,592 bytes & 4,864 bytes & 4,595 bytes \\ \hline
+		ECDSA P-256 & Classical & 64 bytes & 32 bytes & 72 bytes \\ \hline
+		RSA-2048    & Classical & 256 bytes & 256 bytes & 256 bytes \\ \hline
+	\end{tabular}
+	\caption{\gls{mldsa} (Dilithium) Parameter Set Sizes Compared to Classical Algorithms \cite{R15, R4}.}
+	\label{tab:dilithium_sizes}
+\end{table}
+
+\subsection{TLS 1.3 Protocol and PQC Integration}
+
+\subsubsection{TLS 1.3 Overview}
+
+\gls{tls} 1.3, specified in \gls{rfc} 8446 \cite{R5}, represents a significant
+redesign of the \gls{tls} protocol aimed at improving both security and
+performance. Key improvements over \gls{tls} 1.2 include: elimination of legacy
+cipher suites (RSA key exchange, CBC-mode ciphers, MD5/SHA-1 hash functions),
+reduction of the handshake to a single round-trip (1-\gls{rtt}) for new
+connections and zero round-trips (0-\gls{rtt}) for session resumption, and
+mandatory forward secrecy through ephemeral key exchange.
+
+The \gls{tls} 1.3 handshake proceeds as follows \cite{R5}:
+\begin{enumerate}
+	\item \textbf{ClientHello}: Client sends supported cipher suites and key share
+	(\texttt{KeyShare} extension containing the client's ephemeral public key).
+	\item \textbf{ServerHello + EncryptedExtensions + Certificate +
+		CertificateVerify + Finished}: Server responds with its key share, certificate,
+	and digital signature in a single flight.
+	\item \textbf{Client Finished}: Client completes the handshake after verifying
+	the server's certificate and signature.
+\end{enumerate}
+
+Application data encryption uses \gls{aead} ciphers such as AES-256-GCM or
+ChaCha20-Poly1305, with keys derived from the shared secret established during
+the handshake \cite{R5}.
+
+\subsubsection{Integrating PQC into TLS 1.3}
+
+The integration of \gls{pqc} algorithms into \gls{tls} 1.3 requires two
+substitutions: replacing the \gls{ecdhe} key exchange with a \gls{pqc} \gls{kem}
+(Kyber), and replacing \gls{rsa}/\gls{ecdsa} signatures with \gls{mldsa}
+(Dilithium) for server authentication. In the \gls{pqc}-enabled handshake, the
+client sends its Kyber public key in the \texttt{KeyShare} extension of
+\texttt{ClientHello}; the server performs \gls{mlkem} encapsulation to generate
+the shared secret and returns the ciphertext in \texttt{ServerHello}; the server
+then signs the transcript with Dilithium-3 in \texttt{CertificateVerify}.
+
+This integration is facilitated by the \gls{oqs} project \cite{R19}, which
+provides \texttt{liboqs} --- an open-source library of \gls{pqc} algorithm
+implementations --- and \texttt{oqs-openssl}, a fork of OpenSSL 3.x that registers
+\gls{pqc} algorithms as native \gls{tls} cipher suites through OpenSSL's provider
+mechanism.
+
+Sikeridis et al. \cite{R6} conducted one of the first comprehensive studies of
+\gls{pqc} authentication in \gls{tls} 1.3, demonstrating that replacing
+\gls{ecdsa} with \gls{pqc} signature schemes increases handshake latency by up to
+300\% depending on network conditions and algorithm selection. Their subsequent
+work \cite{R7} further showed that the combination of PQ \gls{kem} and PQ
+authentication in \gls{tls} 1.3 and SSH introduces significant overhead,
+particularly under high-latency network conditions where the enlarged handshake
+messages require additional \gls{tcp} round-trips due to exceeding the \gls{tcp}
+initial congestion window (typically 10--14 KB). When the combined size of Kyber
+public key and Dilithium certificate exceeds this window, the handshake requires
+2--3 \gls{rtt} instead of 1, dramatically amplifying the latency penalty on
+high-latency links.
+
+Montenegro-Montes et al. \cite{R13} recently proposed a performance evaluation
+framework for \gls{pqc}-\gls{tls} using OpenSSL integrated with \gls{oqs},
+providing structured evaluation of classic, hybrid, and post-quantum \gls{tls}
+configurations under controlled network conditions. Their framework serves as a
+methodological reference for the performance measurement component of this study.
+
+\subsection{Performance Benchmarking of PQC in TLS}
+
+\subsubsection{Computation and Network Overhead}
+
+Paquin et al. \cite{R9} proposed a systematic benchmarking framework that
+separates the computational cost of \gls{pqc} algorithms from their network
+transmission cost within \gls{tls}. Their work demonstrated that while the
+computation overhead of lattice-based algorithms is modest on modern hardware,
+the enlarged handshake messages significantly increase network-related latency in
+constrained environments. Critically, their framework revealed that network cost
+--- not computation cost --- is the dominant factor in \gls{pqc}-\gls{tls}
+overhead for most deployment scenarios \cite{R9}.
+
+Kampanakis and Childs-Klein \cite{R8} evaluated the \gls{ttlb} metric for large
+data transfers over \gls{pqc}-enabled \gls{tls} 1.3, concluding that \gls{ttlb}
+overhead remains below 5\% on high-bandwidth networks when the application payload
+exceeds 50--200 KiB, as the \gls{pqc} handshake overhead becomes negligible
+relative to the data transfer cost. However, for latency-sensitive applications or
+small payloads (typical of API calls and microservices), the overhead is
+substantially more impactful.
+
+\subsubsection{Impact of Network Conditions}
+
+Henrich et al. \cite{R10} conducted a comparative evaluation of multiple \gls{pqc}
+\gls{kem}s --- including Kyber, FrodoKEM, HQC, and BIKE --- under varying network
+conditions in \gls{tls} 1.3. Their study systematically varied packet loss rates,
+\gls{rtt}, and bandwidth, concluding that lattice-based \gls{kem}s (particularly
+Kyber) consistently outperform code-based alternatives across all tested network
+conditions. Critically, their results showed that even modest packet loss rates of
+1--2\% disproportionately impact \gls{pqc}-\gls{tls} performance: because \gls{pqc}
+handshake messages are larger, they are more likely to span multiple \gls{tcp}
+segments, increasing the probability that at least one segment is lost and
+triggering costly retransmission.
+
+\subsubsection{Resource Consumption Across Platforms}
+
+Abbasi et al. \cite{R12} provided a comprehensive benchmark of \gls{nist}-selected
+\gls{pqc} algorithms across heterogeneous computing environments including server,
+desktop, mobile, and IoT platforms. On modern server hardware, they reported that
+\gls{pqc} overhead remains below 5\% in terms of latency; however, handshake sizes
+can increase by up to seven times compared to classical algorithms, with significant
+implications for bandwidth consumption and \gls{tcp} fragmentation. They proposed
+optimization strategies --- including certificate compression and hybrid mode ---
+capable of reducing bandwidth overhead by 40--60\%.
+
+Tasopoulos et al. \cite{R11} evaluated \gls{pqc}-\gls{tls} 1.3 on
+resource-constrained embedded systems (ARM Cortex-M4), measuring handshake time,
+\gls{ram}/flash usage, and energy consumption per handshake. Their study confirmed
+the feasibility of \gls{pqc}-\gls{tls} on embedded devices while highlighting
+substantially higher resource demands compared to classical algorithms, with energy
+consumption per handshake increasing by factors of 5--20$\times$ depending on the
+algorithm and security level. Their power measurement methodology using Intel RAPL
+and hardware power meters provides a reference for the Power Consumption metric
+in this study.
+
+\subsubsection{Algorithm-Level Benchmarks}
+
+At the algorithm level, Bos et al. \cite{R14} provide detailed performance data
+for Kyber across multiple platforms (x86, ARM), using the SUPERCOP framework
+\cite{R20} as the standardized measurement methodology. Measurements are reported
+at the median of 1,000 iterations on a single \gls{cpu} core, providing highly
+reproducible benchmark values. Similarly, Ducas et al. \cite{R15} characterize
+Dilithium's signing and verification performance at different security levels,
+providing the reference benchmark values against which this study's measurements
+are compared.
+
+\subsubsection{Metrics Used Across Prior Studies}
+
+Table~\ref{tab:prior_metrics} summarizes the performance metrics employed in the
+eleven key benchmarking studies that form the basis of this work's metric synthesis.
+The table reveals a consistent pattern: each study employs a different, partial
+subset of metrics tailored to its specific research focus, resulting in a fragmented
+body of benchmarking evidence that cannot be directly compared across studies.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabular}{|p{4cm}|p{9.5cm}|}
+		\hline
+		\textbf{Study} & \textbf{Metrics Measured} \\ \hline
+		Sikeridis et al. \cite{R6}   & Handshake latency, \gls{tls} throughput, certificate \& signature size, \gls{cpu} cycles \\ \hline
+		Sikeridis et al. \cite{R7}   & Handshake latency, round-trips, exchange size, total latency \\ \hline
+		Kampanakis et al. \cite{R8}  & \gls{ttlb}, \gls{http} throughput, \gls{rtt}, bandwidth, packet loss \\ \hline
+		Paquin et al. \cite{R9}      & Handshake latency, \gls{cpu} cycles, traffic size, computation vs.\ network cost \\ \hline
+		Henrich et al. \cite{R10}    & Handshake latency, \gls{kem} exchange size, failure rate under loss \\ \hline
+		Tasopoulos et al. \cite{R11} & Handshake time, per-primitive time, \gls{ram}/flash, energy (mJ) \\ \hline
+		Abbasi et al. \cite{R12}     & Latency, throughput, handshake size, \gls{cpu} usage, \gls{ram} \\ \hline
+		Montenegro et al. \cite{R13} & Handshake latency, data overhead (bytes) \\ \hline
+		Bos et al. \cite{R14}        & KeyGen/Encaps/Decaps latency ($\mu$s), \gls{cpu} cycles, key sizes \\ \hline
+		Ducas et al. \cite{R15}      & Signature size, \gls{cpu} cycles, public key size \\ \hline
+		SUPERCOP \cite{R20}          & \gls{cpu} cycles (standardized benchmark framework) \\ \hline
+	\end{tabular}
+	\caption{Performance Metrics Employed in Prior \gls{pqc} Benchmarking Studies.}
+	\label{tab:prior_metrics}
+\end{table}
+
+Despite the breadth of metrics covered collectively across these eleven studies,
+no single work has (i) consolidated them into a unified, standardized framework,
+nor (ii) applied such a framework simultaneously under both normal and
+ITU-T-referenced abnormal network conditions for a systematic comparative analysis.
+
+\subsubsection{Network Condition Standards: ITU-T Y.1540 and Y.1541}
+
+The ITU-T standards provide the formal reference framework for parameterizing
+network conditions in this study. ITU-T Y.1540 \cite{R21} defines the four
+fundamental IP packet transfer performance parameters: IPTD (IP Packet Transfer
+Delay), IPDV (IP Packet Delay Variation), IPLR (IP Packet Loss Ratio), and
+IPER (IP Packet Error Ratio). ITU-T Y.1541 \cite{R22} specifies network
+performance objectives for IP-based services across \gls{qos} classes, of which
+Class 0 (high-quality intra-regional, IPTD $\leq$ 100\,ms) and Class 1 (standard
+WAN, IPTD $\leq$ 400\,ms) are referenced in this study.
+
+While prior \gls{pqc} benchmarking studies \cite{R9, R10} have employed network
+emulation tools such as \texttt{tc netem}, none has explicitly referenced ITU-T
+performance standards as the basis for scenario selection, limiting the
+comparability and real-world relevance of their reported results.
+
+\subsection{Resource Exhaustion Attacks on TLS Systems}
+
+\subsubsection{General DDoS Attack Taxonomy}
+
+Agrawal and Tapaswi \cite{R16} provide a comprehensive taxonomy of \gls{ddos}
+attacks across web-enabled computing platforms, classifying attacks into four
+primary categories based on their target layer and exploitation mechanism.
+
+\textbf{Application-Layer Attacks (Layer 7)} exploit vulnerabilities at the
+application layer to exhaust server \gls{cpu} and memory resources. Their traffic
+closely resembles legitimate user requests, making detection difficult \cite{R16}.
+Notable variants include \gls{http} GET/POST Flooding, which overwhelms web servers
+with valid-looking \gls{http} requests from non-spoofed botnet IPs, and
+\gls{http} Fragmentation, which exploits packet reassembly mechanisms by sending
+intentionally fragmented \gls{http} payloads at rates just sufficient to keep
+connections alive.
+
+\textbf{Protocol-Based Attacks (Layer 3/4)}, also called state-exhaustion attacks,
+target network infrastructure to exhaust the connection handling capacity of servers
+and intermediate network devices \cite{R16}. SYN Flooding exploits the \gls{tcp}
+three-way handshake by sending continuous SYN requests without completing the
+handshake, causing the server's SYN backlog queue to fill with half-open
+connections. PUSH-ACK Flooding sends spoofed ACK packets that belong to no active
+session, forcing stateful inspection systems such as Suricata \cite{R18} to
+perform futile connection table lookups, consuming \gls{cpu} and memory without
+productive work.
+
+\textbf{Volumetric Attacks} use amplification techniques to generate massive
+traffic volumes that saturate network bandwidth \cite{R16}. \gls{dns}
+Amplification exploits the asymmetry between small \gls{dns} query packets (typically
+60--70 bytes) and large \gls{dns} response packets (up to 4,096 bytes) to achieve
+amplification factors of 28--54$\times$ by spoofing the victim's IP address as the
+query source. Similar techniques using NTP and SNMP can achieve amplification
+factors exceeding 200$\times$.
+
+\textbf{Low-and-Slow Attacks} maintain connections at the minimum rate required
+to prevent timeout, maximizing the occupancy of the server's connection pool with
+minimal bandwidth \cite{R16}. SlowLoris sends incomplete \gls{http} request headers
+at periodic intervals (just before the server's keep-alive timeout), keeping
+connections open indefinitely without completing a request. The R-U-Dead-Yet (RUDY)
+attack similarly sends \gls{http} POST requests with an abnormally long
+Content-Length header, then feeds data byte-by-byte at the slowest possible rate.
+
+\subsubsection{PQC-Specific Resource Exhaustion Attack Surface}
+
+The existing \gls{ddos} taxonomy \cite{R16}, while comprehensive for classical
+systems, does not explicitly address the amplified attack surface introduced by
+\gls{pqc} algorithms. This study identifies three novel exploitation opportunities
+that arise specifically from the structural properties of \gls{pqc} algorithms
+within \gls{tls} 1.3:
+
+\textbf{(1) CPU Computational Asymmetry:} In classical \gls{tls} 1.3 with
+\gls{ecdhe}/\gls{ecdsa}, the client and server incur roughly symmetric
+computational costs during the handshake. In \gls{pqc}-\gls{tls} 1.3, however,
+the server must perform \gls{mlkem} Encapsulation (computationally expensive
+lattice arithmetic) and \gls{mldsa} Signing (also computationally intensive),
+while the client only needs to perform \gls{mlkem} Decapsulation and signature
+verification. Sikeridis et al. \cite{R6} demonstrated that this computational
+asymmetry is substantially greater for \gls{pqc} algorithms than for classical
+\gls{ecdhe}/\gls{ecdsa}, making \gls{pqc} servers significantly more vulnerable
+to CPU-exhaustion attacks.
+
+\textbf{(2) MTU-Induced Fragmentation Amplification:} The public keys and
+signatures of Kyber-768 and Dilithium-3 individually exceed the standard \gls{mtu}
+of 1,500 bytes (Kyber-768 public key: 1,184 bytes; Dilithium-3 signature: 3,293
+bytes). This mandatory \gls{tcp} fragmentation during \gls{tls} handshakes
+\cite{R8} creates a unique attack vector: by deliberately sending \gls{http}
+requests that trigger \gls{pqc} handshake fragmentation, an attacker can impose
+disproportionate packet reassembly costs on the server's network stack and
+\gls{ids}/\gls{ips} system, which must buffer and reassemble fragmented segments
+before inspection.
+
+\textbf{(3) State Table Exhaustion Amplification:} The longer duration of
+\gls{pqc}-\gls{tls} handshakes --- due to larger message sizes and potential
+\gls{tcp} retransmissions --- means that each connection occupies server connection
+state tables, \gls{tcp} half-open queues, and \gls{tls} session buffers for a
+longer period. Sikeridis et al. \cite{R7} demonstrated handshake latency increases
+of up to 300\% under degraded network conditions. This extended occupancy makes
+state-exhaustion attacks (SYN Flooding, TLS Handshake Flooding) substantially
+more effective against \gls{pqc}-enabled servers than against classical servers,
+as each malicious connection ``ties up'' server resources for proportionally
+longer.
+
+\subsubsection{TLS Handshake Flood as a PQC-Specific Attack}
+
+A particularly critical \gls{pqc}-specific attack vector is the TLS Handshake
+Flood, which is not explicitly categorized in the general \gls{ddos} taxonomy
+\cite{R16}. In this attack, an adversary initiates a large number of \gls{tls}
+1.3 handshakes with the \gls{pqc}-enabled server simultaneously. Each handshake
+forces the server to perform the computationally expensive \gls{mlkem}
+Encapsulation and \gls{mldsa} Signing operations. Since the adversary only needs
+to send a small public key (1,184 bytes) but the server must perform operations
+consuming approximately 82,000--85,000 \gls{cpu} cycles in response, the
+computational cost ratio between attacker and server is highly asymmetric. This
+asymmetry is further amplified when the attacker abruptly terminates the handshake
+after the server has already performed its expensive operations, wasting all
+server-side computation.
+
+\subsection{Defense Mechanisms for TLS Infrastructure}
+
+\subsubsection{Layer 1 Defense: XDP and eBPF}
+
+\gls{xdp} \cite{R17} is a high-performance, programmable packet processing
+framework integrated into the Linux kernel. \gls{xdp} programs are written in a
+restricted subset of C and compiled to \gls{ebpf} bytecode, which is verified by
+the kernel's \gls{ebpf} verifier for safety (no loops, no null pointer dereferences)
+before being just-in-time compiled to native machine code. The resulting program
+is executed in the kernel at the \textit{earliest possible point} in the packet
+receive path --- immediately after the NIC driver receives a packet, before memory
+allocation for the socket buffer (sk\_buff) structure.
+
+This design enables line-rate packet filtering, rate limiting, and IP blacklisting
+at speeds of several hundred million packets per second (Mpps) on commodity
+hardware, with minimal \gls{cpu} overhead compared to user-space solutions
+\cite{R17}. \gls{xdp} programs can take one of four actions for each packet:
+\texttt{XDP\_PASS} (forward to normal network stack), \texttt{XDP\_DROP} (discard
+immediately), \texttt{XDP\_TX} (retransmit on same interface), or
+\texttt{XDP\_REDIRECT} (forward to another interface or \gls{cpu}).
+
+\gls{xdp} supports three operational modes: native XDP (requiring NIC driver
+support, providing maximum performance), offloaded XDP (executing in NIC hardware),
+and generic XDP (a slower fallback using sk\_buff for drivers without native
+support). In this study, \gls{xdp} serves as the first line of defense, deployed
+to handle high-volume volumetric attacks (\gls{dns} Amplification) and to enforce
+per-IP rate limits before traffic reaches user-space processing.
+
+\subsubsection{Layer 2 Defense: iptables and Netfilter}
+
+iptables is a user-space utility program that configures the Linux kernel's
+Netfilter packet filtering framework. Operating at the network layer (Layer 3) and
+transport layer (Layer 4), iptables maintains ordered chains of rules that are
+evaluated for each packet traversing the network stack. Key capabilities relevant
+to this study include: stateful connection tracking (\texttt{conntrack}) that can
+distinguish SYN packets from established connections; the \texttt{hashlimit} module
+for per-IP rate limiting; the \texttt{connlimit} module for limiting concurrent
+connections per source IP; SYN cookie protection (\texttt{--syn}) against SYN
+Flooding; and the \texttt{recent} module for dynamic IP blacklisting based on
+connection attempt frequency \cite{R17}.
+
+In the three-layer defense architecture, iptables operates as the second defense
+layer, handling stateful protocol-based attacks (SYN Flooding, PUSH-ACK Flooding)
+that pass through \gls{xdp}'s volumetric filter. The combination of \gls{xdp}
+handling raw packet flooding and iptables enforcing stateful connection policies
+provides complementary, non-redundant protection at Layers 3--4.
+
+\subsubsection{Layer 3 Defense: Suricata IDS/IPS}
+
+Suricata \cite{R18} is an open-source, multi-threaded network intrusion detection
+and prevention system (\gls{ids}/\gls{ips}) developed by the \gls{oisf}. Suricata
+operates at the application layer (Layer 7), performing \gls{dpi}, protocol
+detection, file extraction, and signature-based threat detection. Its multi-threaded
+architecture allows it to utilize multiple \gls{cpu} cores for parallel packet
+processing, maintaining high throughput even for complex rule sets.
+
+Suricata's rule language (based on the Snort rule syntax) supports matching on:
+packet content (byte sequences, regular expressions), packet sizes and counts,
+connection metadata (source/destination IP, port, protocol), \gls{http} request
+and response fields (URI, headers, body), and \gls{tls} handshake fields
+(certificate attributes, cipher suites). The \texttt{threshold} and \texttt{detection\_filter}
+keywords allow rules to trigger only when events exceed defined frequency thresholds,
+enabling rate-based detection of flooding attacks \cite{R18}.
+
+For \gls{pqc}-enabled \gls{tls} 1.3 environments, Suricata's capabilities are
+particularly relevant for detecting: (i) abnormally large \gls{tls} handshake
+packets indicative of \gls{pqc} Handshake Flood attacks (Kyber/Dilithium
+ciphertexts and signatures are distinctive in size); (ii) abnormal rates of \gls{tls}
+\texttt{ClientHello} messages from a single source IP, indicating TLS Handshake
+Flooding; (iii) incomplete \gls{http} headers maintained for extended periods,
+characteristic of SlowLoris attacks; and (iv) \gls{http} fragmentation patterns
+where packets arrive in abnormally small, evenly-spaced segments. No existing
+public Suricata ruleset addresses these \gls{pqc}-specific patterns, necessitating
+the development of custom signatures in this study.
+
+% ============================================================
+\section{Summary of the Literature Review}
+\label{sec:summary}
+% ============================================================
+
+Table~\ref{tab:literature_gap} presents a structured comparison of the reviewed
+studies against the four research dimensions addressed by this thesis.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.5}
+	\begin{tabular}{|p{4.2cm}|p{2cm}|p{2.8cm}|p{2.5cm}|p{2cm}|}
+		\hline
+		\textbf{Study} & \textbf{PQC Perf.} & \textbf{ITU-T Network Conditions} & \textbf{Attack Modeling} & \textbf{PQC Defense} \\ \hline
+		Sikeridis et al. \cite{R6}   & Yes & Partial & No  & No \\ \hline
+		Sikeridis et al. \cite{R7}   & Yes & Partial & No  & No \\ \hline
+		Kampanakis et al. \cite{R8}  & Yes & Partial & No  & No \\ \hline
+		Paquin et al. \cite{R9}      & Yes & Partial & No  & No \\ \hline
+		Henrich et al. \cite{R10}    & Yes & Partial & No  & No \\ \hline
+		Tasopoulos et al. \cite{R11} & Yes & No      & No  & No \\ \hline
+		Abbasi et al. \cite{R12}     & Yes & Partial & No  & No \\ \hline
+		Montenegro et al. \cite{R13} & Yes & Partial & No  & No \\ \hline
+		Agrawal \& Tapaswi \cite{R16}& No  & No      & Yes & Partial \\ \hline
+		\textbf{This Study}          & \textbf{Yes} & \textbf{Yes (Y.1540/Y.1541)} & \textbf{Yes} & \textbf{Yes} \\ \hline
+	\end{tabular}
+	\caption{Comparison of Related Studies Across Research Dimensions.}
+	\label{tab:literature_gap}
+\end{table}
+
+The reviewed literature reveals three principal research gaps.
+
+\textbf{Gap 1 --- Fragmented and non-standardized performance measurement:}
+As evidenced by Table~\ref{tab:prior_metrics}, each prior study employs a
+different, partial subset of metrics selected according to its specific focus.
+No existing work has consolidated the collectively available metrics into a
+unified, standardized framework and applied it simultaneously under both normal
+network conditions \textit{and} abnormal network conditions formally referenced
+to ITU-T Y.1540 \cite{R21} and Y.1541 \cite{R22}. While studies such as Paquin
+et al. \cite{R9} and Henrich et al. \cite{R10} simulate degraded network
+conditions using \texttt{tc netem}, they do so without ITU-T alignment, limiting
+the reproducibility and real-world comparability of their results. Consequently,
+practitioners preparing \gls{pqc}-\gls{tls} deployments lack a comprehensive,
+standardized dataset that covers the full range of operational network environments.
+
+\textbf{Gap 2 --- Absence of \gls{pqc}-specific resource exhaustion attack
+	modeling:} Despite the comprehensive \gls{ddos} taxonomy provided by Agrawal and
+Tapaswi \cite{R16}, no existing study formally identifies or validates resource
+exhaustion attack vectors that specifically exploit \gls{pqc} computational
+asymmetries and \gls{mtu}-exceeding data structures. The three \gls{pqc}-specific
+exploitation mechanisms identified in Section 2.1.5 --- \gls{cpu} computational
+asymmetry, \gls{mtu}-induced fragmentation amplification, and state table
+exhaustion amplification --- have not been previously characterized as a formal
+threat model for \gls{pqc}-\gls{tls} infrastructure.
+
+\textbf{Gap 3 --- No integrated defense architecture for \gls{pqc}-\gls{tls}
+	infrastructure:} No existing work has designed, implemented, or evaluated an
+integrated defense architecture specifically for \gls{pqc}-enabled \gls{tls} 1.3
+systems. While \gls{xdp} \cite{R17} and Suricata \cite{R18} provide capable
+defense primitives, their deployment has not been studied in the context of
+\gls{pqc}-\gls{tls}, and no custom Suricata ruleset addressing \gls{pqc}-specific
+traffic anomalies currently exists in the public literature.
+
+% ============================================================
+\section{Contribution of Research}
+\label{sec:contribution}
+% ============================================================
+
+Building directly upon the three gaps identified above, this study presents three
+original contributions that collectively advance the state of knowledge in
+post-quantum \gls{tls} 1.3 deployment security.
+
+\textbf{Contribution 1 --- A Synthesized 13-Metric Performance Measurement
+	Framework with ITU-T Referenced Dual-Condition Evaluation:}
+While prior studies have each proposed partial metric sets for evaluating
+\gls{pqc}-\gls{tls} performance, no single work has consolidated these into a
+unified, standardized framework. This study synthesizes metrics drawn from eleven
+reference works \cite{R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R20} into a
+cohesive 13-metric framework spanning four dimensions: computation, network,
+resource, and scalability. Critically, unlike all prior benchmarking studies that
+evaluate performance under general or informally defined network conditions, this
+work applies the complete metric set under \textit{both} normal network conditions
+\textit{and} three formally ITU-T referenced abnormal network scenarios ---
+parameterized in accordance with ITU-T Y.1540 \cite{R21} and ITU-T Y.1541
+\cite{R22} (Class 0, Class 1, and a derived stress scenario). The resulting dataset
+enables, for the first time, a systematic side-by-side comparison of
+\gls{pqc}-\gls{tls} 1.3 versus classical \gls{tls} 1.3 performance across the
+full spectrum of real-world network environments, providing deployment-ready baselines
+that previous isolated benchmarks could not offer.
+
+\textbf{Contribution 2 --- Formal Definition and Experimental Validation of Four
+	\gls{pqc}-Specific Resource Exhaustion Attack Vectors:}
+Extending the general \gls{ddos} taxonomy of Agrawal and Tapaswi \cite{R16} with
+\gls{pqc}-aware threat modeling, this study formally identifies and experimentally
+validates four resource exhaustion attack vectors that specifically exploit the
+computational asymmetries and structural properties unique to \gls{pqc} algorithms
+within \gls{tls} 1.3 handshakes: (i) Application-Layer \gls{http} Flood, leveraging
+the disproportionate \gls{cpu} cost of server-side \gls{mlkem} Encapsulation and
+\gls{mldsa} Signing \cite{R6}; (ii) Protocol-Based attacks (SYN Flood, PUSH-ACK
+Flood, and TLS Handshake Flood), exploiting the longer handshake duration and
+enlarged state table occupancy of \gls{pqc} connections \cite{R7}; (iii)
+Low-and-Slow attacks (SlowLoris and \gls{http} Fragmentation), targeting the
+mandatory \gls{tcp} fragmentation caused by \gls{pqc} data structures exceeding
+the standard \gls{mtu} \cite{R8}; and (iv) Volumetric \gls{dns} Amplification,
+included as a comparative baseline \cite{R16}. To the best of the authors'
+knowledge, no prior study has formally characterized resource exhaustion attack
+vectors in terms of \gls{pqc}-specific exploitation mechanisms.
+
+\textbf{Contribution 3 --- A Three-Layer Defense Architecture Tailored for
+	\gls{pqc}-Enabled \gls{tls} 1.3 Infrastructure:}
+This study designs, implements, and evaluates the first integrated defense
+architecture specifically engineered for \gls{pqc}-enabled \gls{tls} 1.3
+environments. The architecture combines \gls{xdp} \cite{R17} (Layer 1) for
+kernel-level line-rate volumetric filtering and IP rate limiting, iptables (Layer 2)
+for stateful Layer 3/4 connection control including SYN cookie protection and
+per-IP connection limits, and Suricata \gls{ids}/\gls{ips} \cite{R18} (Layer 3)
+augmented with custom-developed detection signatures targeting \gls{pqc}-specific
+traffic anomalies. The three layers are designed to operate in concert, each
+addressing the attack vectors that the others cannot efficiently handle, forming
+a complementary and non-redundant defense stack that provides defense-in-depth for
+\gls{pqc}-enabled infrastructure.

@@ -1,0 +1,195 @@
+\chapter{Introduction}
+
+\section{Background}
+
+The advent of quantum computing represents a paradigm shift in computational capability
+that poses an existential threat to the cryptographic foundations underpinning modern
+digital communications. Classical public-key cryptographic systems, including RSA and
+Elliptic Curve Cryptography (ECC), derive their security from the computational
+intractability of integer factorization and the discrete logarithm problem. However,
+Shor's algorithm \cite{R1}, executable on a sufficiently powerful quantum computer,
+can solve both problems in polynomial time, rendering these systems fundamentally insecure
+against quantum-capable adversaries. Furthermore, Grover's algorithm \cite{R2}
+reduces the effective security of symmetric-key systems by half, necessitating larger
+key sizes even for algorithms such as \gls{AES}.
+
+In response to this emerging threat, the National Institute of Standards and Technology
+(NIST) initiated a multi-year Post-Quantum Cryptography (PQC) standardization process.
+In 2024, NIST formally published FIPS 203 \cite{R3} standardizing ML-KEM
+(Module Lattice-based Key Encapsulation Mechanism, derived from Kyber) and FIPS 204
+\cite{R4} standardizing \gls{ML-DSA} (Module Lattice-based Digital Signature Algorithm,
+derived from Dilithium) as primary post-quantum standards. Both algorithms are founded
+on the hardness of Module Learning With Errors (MLWE) and Module Short Integer Solution
+(MSIS) problems, which are believed to resist both classical and quantum attacks.
+
+Transport Layer Security version 1.3 (TLS 1.3), formalized in RFC 8446 \cite{R5},
+serves as the backbone of secure communication on the Internet, protecting data exchanged
+between web browsers, servers, APIs, and cloud services. Integrating PQC algorithms into
+TLS 1.3 is therefore a critical and urgent research priority. However, as demonstrated
+by Sikeridis et al. \cite{R6, R7}, PQC algorithms impose substantially larger key sizes
+and ciphertext sizes compared to their classical counterparts, which directly impacts
+TLS handshake latency and network overhead. Table~\ref{tab:key_sizes} illustrates the
+size comparison between classical and PQC algorithms.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabular}{|p{3.2cm}|p{2.5cm}|p{3cm}|p{4cm}|}
+		\hline
+		\textbf{Algorithm} & \textbf{Type} & \textbf{Public Key Size} & \textbf{Ciphertext / Signature Size} \\ \hline
+		RSA-2048    & Classical KEM/Sig & 256 bytes   & 256 bytes    \\ \hline
+		ECDH P-256  & Classical KEM     & 64 bytes    & 64 bytes     \\ \hline
+		Kyber-768   & PQC KEM (ML-KEM)  & 1,184 bytes & 1,088 bytes  \\ \hline
+		Dilithium-3 & PQC Sig (ML-DSA)  & 1,952 bytes & 3,293 bytes  \\ \hline
+	\end{tabular}
+	\caption{Comparison of Key and Ciphertext Sizes: Classical vs.\ Post-Quantum Algorithms \cite{R14, R15}.}
+	\label{tab:key_sizes}
+\end{table}
+
+As evidenced by Table~\ref{tab:key_sizes}, the significantly larger sizes of PQC keys
+and ciphertexts --- frequently exceeding the standard Maximum Transmission Unit (MTU) of
+1,500 bytes --- introduce mandatory TCP packet fragmentation during TLS handshakes,
+increase bandwidth consumption, and amplify the computational load on servers
+\cite{R8, R9}. These structural characteristics create a unique and underexplored attack
+surface for resource exhaustion attacks that specifically exploit the inherent overhead
+of PQC operations, a threat that has received insufficient systematic attention in the
+existing literature.
+
+\section{Problem Statement}
+
+Although PQC algorithms have been standardized and integrated into open-source frameworks
+such as the Open Quantum Safe (OQS) library \cite{R19}, several critical gaps remain in
+the current body of knowledge regarding their secure and efficient deployment.
+
+\textbf{First}, existing performance evaluations of PQC-enabled TLS 1.3 have primarily
+focused on benchmarking under idealized or general network conditions, without rigorously
+distinguishing between normal operating conditions and abnormal conditions such as packet
+loss, elevated latency, and bandwidth constraints \cite{R9, R10}. While Tasopoulos et
+al. \cite{R11} examined performance on embedded systems and Abbasi et al. \cite{R12}
+benchmarked across heterogeneous environments, neither study established a standardized
+metric framework evaluated under both normal and adversarial network conditions in
+compliance with ITU-T standards. This gap limits the practical applicability of existing
+benchmarks to real-world deployments.
+
+\textbf{Second}, the resource exhaustion threat model for PQC-enabled systems remains
+underspecified. While Agrawal and Tapaswi \cite{R16} provide a comprehensive taxonomy
+of DDoS attack mechanisms, no existing study has formally defined attack vectors that
+specifically exploit the computational asymmetries and large data structures introduced
+by PQC algorithms within TLS 1.3 handshakes. The disproportionate server-side cost of
+PQC operations --- where a client initiating a handshake consumes negligible resources
+while forcing the server to perform computationally intensive ML-KEM encapsulation and
+ML-DSA signing --- creates a fundamental asymmetry that adversaries can systematically
+exploit.
+
+\textbf{Third}, existing defense frameworks for TLS-based services have not been adapted
+to address PQC-specific attack patterns, such as oversized handshake packets triggering
+fragmentation-based attacks on packet reassembly buffers. While XDP \cite{R17} and
+Suricata \cite{R18} provide powerful primitives for network defense, no integrated,
+multi-layer defense architecture has been designed and validated specifically for
+PQC-enabled TLS 1.3 infrastructure.
+
+This study addresses all three gaps through a comprehensive framework covering performance
+measurement, attack modeling, and defense architecture for PQC-enabled TLS 1.3.
+
+\section{Research Objectives}
+
+This study aims to achieve the following primary objectives:
+
+\begin{enumerate}
+	\item \textbf{Develop a novel performance measurement methodology} comprising a
+	standardized set of 13 metrics spanning computation, network, resource, and scalability
+	dimensions --- building upon and extending the metric sets used by Sikeridis et al.
+	\cite{R6}, Paquin et al. \cite{R9}, and Abbasi et al. \cite{R12} --- and conduct
+	systematic benchmarking of PQC-enabled TLS 1.3 under both \textit{normal network
+		conditions} and \textit{abnormal network conditions} (packet loss, high latency,
+	bandwidth limitation) in accordance with ITU-T standards.
+	
+	\item \textbf{Identify, formally define, and experimentally validate four resource
+		exhaustion attack vectors} that specifically target the computational asymmetries and
+	structural characteristics of PQC algorithms within TLS 1.3, including:
+	(i) Application-Layer HTTP Flood exploiting CPU-intensive ML-KEM decapsulation,
+	(ii) Protocol-Based attacks (SYN Flood, PUSH-ACK Flood, TLS Handshake Flood)
+	exploiting PQC handshake overhead and state table exhaustion,
+	(iii) Low-and-Slow attacks (SlowLoris and HTTP Fragmentation) exploiting PQC-induced
+	MTU overflow and packet reassembly buffers, and
+	(iv) Volumetric DNS Amplification as a comparative baseline \cite{R16}.
+	
+	\item \textbf{Design, implement, and evaluate a three-layer defense architecture}
+	combining eXpress Data Path (XDP) \cite{R17} for kernel-level high-speed packet
+	filtering, iptables for stateful network-layer access control, and Suricata IDS/IPS
+	\cite{R18} equipped with custom-developed signatures targeting PQC-specific traffic
+	anomalies.
+\end{enumerate}
+
+\section{Significance of the Study}
+
+This study makes both theoretical and practical contributions to the field of network
+security and post-quantum cryptography deployment.
+
+From a \textbf{theoretical perspective}, this work extends the PQC performance
+benchmarking literature \cite{R6, R9, R13} by introducing a more comprehensive and
+operationally relevant metric framework evaluated under adversarially-relevant network
+conditions. Furthermore, this study is among the first to formally characterize resource
+exhaustion attack vectors specific to the PQC context, extending the general DDoS
+taxonomy of Agrawal and Tapaswi \cite{R16} with PQC-specific threat modeling.
+
+From a \textbf{practical perspective}, this study delivers reproducible artifacts
+including a Docker-based laboratory environment, validated benchmark datasets comparing
+\gls{RSA}/\gls{ECC} versus Kyber/Dilithium implementations \cite{R14, R15}, attack simulation
+scripts, optimized server configurations, and a validated Suricata signature database
+\cite{R18}. As NIST-standardized PQC algorithms are expected to be mandated for
+government and critical infrastructure systems \cite{R3, R4}, the security and
+performance insights generated by this study are of immediate relevance to policy makers,
+standards bodies, and industry practitioners.
+
+\section{Scope and Limitations}
+
+\textbf{Scope:} This study focuses on the integration of Kyber-768 (ML-KEM Level 3,
+per FIPS 203 \cite{R3}) for key encapsulation and Dilithium-3 (ML-DSA Level 3, per
+FIPS 204 \cite{R4}) for digital signatures within TLS 1.3 \cite{R5}, deployed on a
+controlled Docker-based laboratory testbed running on Ubuntu Linux. Performance
+benchmarking employs the Open Quantum Safe (\gls{OQS}) library \cite{R19} integrated with
+OpenSSL, and traffic capture is conducted using TShark. The defense architecture is
+implemented using \gls{XDP} coded in C with libbpf \cite{R17}, iptables, and Suricata 7.x
+\cite{R18}.
+
+\textbf{Limitations:}
+\begin{itemize}
+	\item The experiments are conducted in a controlled laboratory environment and may
+	not fully reflect the complexity and scale of production network deployments.
+	\item The study focuses on NIST Level 3 parameter sets (Kyber-768, Dilithium-3);
+	results may differ for Level 1 or Level 5 configurations \cite{R14, R15}.
+	\item Attack simulations are performed in an isolated testbed; real-world botnet
+	scale and traffic diversity are not replicated \cite{R16}.
+	\item Energy consumption measurements are limited by the precision of software-based
+	power monitoring tools available in the containerized environment \cite{R11}.
+	\item The study does not cover hybrid classical-PQC configurations, which are
+	recommended for transitional deployments \cite{R10}.
+\end{itemize}
+
+\section{Thesis Structure}
+
+The remainder of this thesis is organized as follows.
+
+\textbf{Chapter 2} presents a comprehensive literature review covering the theoretical
+foundations of quantum computing threats \cite{R1, R2}, PQC algorithm specifications
+\cite{R14, R15, R3, R4}, TLS 1.3 \cite{R5}, resource exhaustion attack taxonomies
+\cite{R16}, and existing defense mechanisms \cite{R17, R18}.
+
+\textbf{Chapter 3} describes the research methodology, including the Docker-based
+laboratory environment design, the novel 13-metric performance measurement framework
+extending prior benchmarking work \cite{R6, R9, R12}, the rationale and design of the
+four attack vectors based on Resource-Centric Threat Modeling \cite{R16}, and the
+three-layer defense architecture comprising XDP \cite{R17}, iptables, and Suricata
+\cite{R18}.
+
+\textbf{Chapter 4} presents the experimental results across three domains: PQC
+performance benchmarking under normal and abnormal network conditions, attack simulation
+outcomes for all four attack vectors, and quantitative evaluation of the defense system.
+
+\textbf{Chapter 5} discusses the implications of the findings and situates contributions
+within the broader context of the existing literature \cite{R13, R7}.
+
+\textbf{Chapter 6} concludes the thesis with a summary of contributions and outlines
+directions for future work, including extension to additional PQC algorithms and
+real-world deployment trials.

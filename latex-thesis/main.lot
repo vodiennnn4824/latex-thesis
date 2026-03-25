@@ -1,0 +1,18 @@
+\babel@toc {english}{}\relax 
+\addvspace {10pt}
+\contentsline {table}{\numberline {1.1}{\ignorespaces Comparison of Key and Ciphertext Sizes: Classical vs.\ Post-Quantum Algorithms \cite {R14, R15}.}}{2}{table.caption.10}%
+\addvspace {10pt}
+\contentsline {table}{\numberline {2.1}{\ignorespaces \gls {mlkem} (Kyber) Key and Ciphertext Sizes by Security Level Compared to Classical Algorithms \cite {R14, R3}.}}{9}{table.caption.11}%
+\contentsline {table}{\numberline {2.2}{\ignorespaces \gls {mldsa} (Dilithium) Parameter Set Sizes Compared to Classical Algorithms \cite {R15, R4}.}}{10}{table.caption.12}%
+\contentsline {table}{\numberline {2.3}{\ignorespaces Performance Metrics Employed in Prior \gls {pqc} Benchmarking Studies.}}{14}{table.caption.13}%
+\contentsline {table}{\numberline {2.4}{\ignorespaces Comparison of Related Studies Across Research Dimensions.}}{19}{table.caption.14}%
+\addvspace {10pt}
+\contentsline {table}{\numberline {3.1}{\ignorespaces Three-Phase Research Framework and Corresponding Network Conditions.}}{23}{table.caption.15}%
+\contentsline {table}{\numberline {3.2}{\ignorespaces Docker Container Topology of the Laboratory Testbed.}}{25}{table.caption.18}%
+\contentsline {table}{\numberline {3.3}{\ignorespaces The Proposed 13-Metric Performance Framework, Synthesized from Prior Literature \cite {R6, R9, R11, R12, R14, R15, R20}.}}{36}{table.caption.20}%
+\contentsline {table}{\numberline {3.4}{\ignorespaces Network Condition Scenarios Referenced to ITU-T Y.1540 \cite {R21} and Y.1541 \cite {R22}.}}{37}{table.caption.21}%
+\contentsline {table}{\numberline {3.5}{\ignorespaces Three-Layer Defense Architecture Component Summary.}}{37}{table.caption.23}%
+\addvspace {10pt}
+\addvspace {10pt}
+\addvspace {10pt}
+\addvspace {10pt}

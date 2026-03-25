@@ -1,0 +1,43 @@
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+The rapid advancement of quantum computing poses an existential threat to
+conventional cryptographic systems, necessitating an urgent transition toward
+\gls{pqc}. While standardized \gls{pqc} algorithms such as Kyber and Dilithium
+provide quantum-resistant security guarantees, their inherent computational
+overhead and substantially enlarged key and ciphertext sizes introduce novel
+attack surfaces that adversaries can exploit through resource exhaustion
+strategies.
+
+To investigate these issues, a \gls{pqc}-enabled web server infrastructure was
+constructed using the \gls{oqs} library, integrating Kyber for \gls{kem} and
+Dilithium for digital signatures within \gls{tls} 1.3 handshakes. A novel
+performance measurement methodology was developed, comprising a synthesized set
+of 13 metrics covering \gls{cpu} utilization, memory consumption, handshake
+latency, bandwidth overhead, and packet size distribution. The complete metric
+set was evaluated under both normal network conditions and three abnormal network
+scenarios formally parameterized in accordance with ITU-T Y.1540 and Y.1541
+standards. Four distinct resource exhaustion attack vectors targeting
+\gls{pqc}-specific computational asymmetries were formally defined and
+experimentally validated. A three-layer defense architecture combining
+\gls{xdp} for kernel-level packet filtering, iptables for stateful network
+access control, and Suricata \gls{ids}/\gls{ips} with custom-developed
+signatures was proposed and implemented.
+
+Experimental results confirm that \gls{pqc} algorithms impose measurable
+performance overhead compared to classical \gls{rsa} and \gls{ecc} counterparts.
+Attack simulations validate the practicality and severity of all four proposed
+attack vectors against unprotected servers. The integrated defense system
+achieves significant mitigation rates across all attack scenarios while
+maintaining low false-positive rates and minimal disruption to legitimate traffic.
+
+The findings demonstrate that quantum-resistant \gls{tls} 1.3 is deployable in
+practice, and that a structured, multi-layered defense strategy can effectively
+protect \gls{pqc}-enabled systems against resource exhaustion threats, providing
+actionable guidance for organizations transitioning toward post-quantum network
+security infrastructure.
+
+\vspace{1em}
+\noindent\textbf{Keywords:} Post-Quantum Cryptography, TLS 1.3, Kyber,
+Dilithium, Resource Exhaustion Attack, eXpress Data Path, Intrusion Detection
+System, Performance Benchmarking, DDoS Mitigation, Quantum-Resistant Security

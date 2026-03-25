@@ -1,0 +1,851 @@
+% TikZ libraries needed for diagrams in this chapter
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,
+	fit,backgrounds,calc,decorations.pathreplacing}
+
+\chapter{Methodology}
+
+This chapter describes the complete research methodology employed in this study,
+covering all three phases: performance benchmarking of \gls{pqc}-enabled \gls{tls}
+1.3, resource exhaustion attack simulation, and defense architecture implementation
+and evaluation. Section~\ref{sec:design} presents the overall research design.
+Section~\ref{sec:lab} describes the laboratory environment. Section~\ref{sec:phase1}
+covers the performance measurement methodology for Phase 1.
+Section~\ref{sec:network} defines the network condition scenarios used in Phase 1.
+Section~\ref{sec:phase2} describes the attack simulation methodology for Phase 2.
+Section~\ref{sec:phase3} describes the defense architecture methodology for Phase 3.
+Section~\ref{sec:analysis} presents the data analysis techniques.
+Section~\ref{sec:limitations} discusses methodology limitations.
+
+% ============================================================
+\section{Research Design}
+\label{sec:design}
+% ============================================================
+
+\subsection{Overall Research Framework}
+
+This study adopts an \textbf{experimental research design} in which a controlled
+laboratory environment is constructed to enable reproducible, quantitative
+measurement of \gls{pqc}-enabled \gls{tls} 1.3 performance and security. The
+experimental approach is chosen over simulation-based methods because it permits
+direct measurement of real cryptographic library behavior, actual packet sizes, and
+genuine \gls{cpu} and memory consumption --- characteristics that simulation models
+cannot accurately approximate for novel \gls{pqc} algorithms \cite{R9, R13}.
+
+The overall research framework proceeds through three sequential phases as described
+in Table~\ref{tab:phases} and illustrated in Figure~\ref{fig:research_flow}.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.5}
+	\begin{tabular}{|p{1cm}|p{3.5cm}|p{5.5cm}|p{3.5cm}|}
+		\hline
+		\textbf{Phase} & \textbf{Objective} & \textbf{Activities} & \textbf{Network Condition} \\ \hline
+		1 &
+		Performance Benchmarking &
+		Measure 13 metrics for classical and \gls{pqc} \gls{tls} 1.3 profiles;
+		compare performance across network conditions &
+		4 scenarios (0, A, B, C) per ITU-T Y.1540/Y.1541 \cite{R21, R22} \\ \hline
+		2 &
+		Attack Simulation &
+		Execute 4 \gls{pqc}-specific resource exhaustion attack vectors;
+		measure server degradation under each attack &
+		Scenario 0 only \newline (Docker native) \\ \hline
+		3 &
+		Defense Evaluation &
+		Implement 3-layer defense architecture; evaluate detection accuracy,
+		false positive rate, and mitigation effectiveness &
+		Scenario 0 only \newline (Docker native) \\ \hline
+	\end{tabular}
+	\caption{Three-Phase Research Framework and Corresponding Network Conditions.}
+	\label{tab:phases}
+\end{table}
+
+% ---- DIAGRAM 3: THREE-PHASE WORKFLOW ----
+\begin{figure}[h]
+	\centering
+	\begin{tikzpicture}[
+		font=\small,
+		phasebox/.style={
+			draw, rounded corners=6pt, minimum width=3.2cm,
+			minimum height=1.1cm, align=center, thick, text width=3cm
+		},
+		stepbox/.style={
+			draw, rounded corners=4pt, minimum width=3cm,
+			minimum height=0.6cm, align=center, font=\scriptsize,
+			text width=2.8cm
+		},
+		arrow/.style={-Stealth, thick}
+		]
+		% Phase 1
+		\node[phasebox, fill=blue!10, draw=blue!50]
+		(p1) at (0,0) {\textbf{Phase 1}\\Performance\\Benchmarking};
+		\node[stepbox, fill=blue!5, draw=blue!30]
+		(s11) at (0,-1.4) {Deploy PQC-TLS\\+ Classical TLS};
+		\node[stepbox, fill=blue!5, draw=blue!30]
+		(s12) at (0,-2.3) {Apply 4 Scenarios\\(0, A, B, C)};
+		\node[stepbox, fill=blue!5, draw=blue!30]
+		(s13) at (0,-3.2) {Measure 13 Metrics\\100 iter x 2 profiles};
+		\node[stepbox, fill=blue!5, draw=blue!30]
+		(s14) at (0,-4.1) {Compute Overhead\\Ratios (\%)};
+		\draw[arrow, blue!50] (p1)--(s11);
+		\draw[arrow, blue!50] (s11)--(s12);
+		\draw[arrow, blue!50] (s12)--(s13);
+		\draw[arrow, blue!50] (s13)--(s14);
+		\node[font=\scriptsize\itshape, text=blue!60, align=center]
+		at (0,-4.9) {800 measurement\\sessions total};
+		
+		% Phase 2
+		\node[phasebox, fill=red!10, draw=red!50]
+		(p2) at (5,0) {\textbf{Phase 2}\\Attack\\Simulation};
+		\node[stepbox, fill=red!5, draw=red!30]
+		(s21) at (5,-1.4) {Scenario 0 only\\(Docker native)};
+		\node[stepbox, fill=red!5, draw=red!30]
+		(s22) at (5,-2.3) {HTTP Flood\\CPU exhaustion};
+		\node[stepbox, fill=red!5, draw=red!30]
+		(s23) at (5,-3.2) {SYN / PUSH-ACK\\TLS HS Flood};
+		\node[stepbox, fill=red!5, draw=red!30]
+		(s24) at (5,-4.1) {SlowLoris + HTTP\\Fragmentation};
+		\node[stepbox, fill=red!5, draw=red!30]
+		(s25) at (5,-5.0) {DNS Amplification\\(baseline)};
+		\draw[arrow, red!50] (p2)--(s21);
+		\draw[arrow, red!50] (s21)--(s22);
+		\draw[arrow, red!50] (s22)--(s23);
+		\draw[arrow, red!50] (s23)--(s24);
+		\draw[arrow, red!50] (s24)--(s25);
+		
+		% Phase 3
+		\node[phasebox, fill=green!10, draw=green!50]
+		(p3) at (10,0) {\textbf{Phase 3}\\Defense\\Evaluation};
+		\node[stepbox, fill=green!5, draw=green!30]
+		(s31) at (10,-1.4) {Scenario 0 only\\(Docker native)};
+		\node[stepbox, fill=green!5, draw=green!30]
+		(s32) at (10,-2.3) {Layer 1: XDP\\(eBPF / C)};
+		\node[stepbox, fill=green!5, draw=green!30]
+		(s33) at (10,-3.2) {Layer 2: iptables\\(Netfilter)};
+		\node[stepbox, fill=green!5, draw=green!30]
+		(s34) at (10,-4.1) {Layer 3: Suricata\\Custom PQC Rules};
+		\node[stepbox, fill=green!5, draw=green!30]
+		(s35) at (10,-5.0) {Evaluate Detection,\\FPR, Mitigation};
+		\draw[arrow, green!50] (p3)--(s31);
+		\draw[arrow, green!50] (s31)--(s32);
+		\draw[arrow, green!50] (s32)--(s33);
+		\draw[arrow, green!50] (s33)--(s34);
+		\draw[arrow, green!50] (s34)--(s35);
+		
+		% Phase transition arrows
+		\draw[arrow, thick, gray!70] (p1)--(p2)
+		node[midway, above, font=\scriptsize]{Results inform};
+		\draw[arrow, thick, gray!70] (p2)--(p3)
+		node[midway, above, font=\scriptsize]{Attack vectors};
+	\end{tikzpicture}
+	\caption{Three-Phase Research Workflow. Phase 1 applies all four ITU-T network scenarios; Phases 2 and 3 use Scenario 0 exclusively.}
+	\label{fig:research_flow}
+\end{figure}
+
+A critical design decision is the restriction of Phases 2 and 3 to Scenario 0
+(Docker native, no network impairment). Resource exhaustion attacks are designed
+to exploit \gls{pqc}-specific \textit{computational} asymmetries rather than
+network degradation. Using an unimpaired network isolates the \gls{pqc}
+computational overhead as the sole exploitable variable, providing the cleanest
+possible measurement of attack impact and defense effectiveness.
+
+\subsection{Rationale for Algorithm Selection}
+
+This study focuses on \textbf{Kyber-768} (\gls{mlkem} Level 3, per \gls{fips} 203
+\cite{R3}) for key encapsulation and \textbf{Dilithium-3} (\gls{mldsa} Level 3,
+per \gls{fips} 204 \cite{R4}) for digital signatures. \gls{nist} Security Level 3
+is selected because it provides security equivalent to AES-192, representing the
+recommended baseline for general-purpose deployments requiring long-term security
+beyond 2030 \cite{R3, R4}. Level 1 (Kyber-512) offers insufficient security margin
+for production systems, while Level 5 (Kyber-1024) imposes disproportionate
+overhead without commensurate benefit \cite{R14, R15}.
+
+Both \gls{pqc} algorithms are compared against \textbf{\gls{rsa}-2048} with
+\textbf{\gls{ecdhe} P-256}, which represent the current standard \gls{tls} 1.3
+mechanisms as specified in \gls{rfc} 8446 \cite{R5}, providing a direct baseline.
+
+\subsection{Rationale for Docker-Based Environment}
+
+The laboratory environment is implemented using \textbf{Docker containers} for
+the following reasons:
+
+\begin{itemize}
+	\item \textbf{Reproducibility:} Container images encapsulate the complete
+	software stack (\gls{os}, libraries, configurations), enabling exact
+	reproduction of experimental conditions \cite{R13}.
+	\item \textbf{Isolation:} Each container operates in an isolated network
+	namespace, preventing cross-container interference during measurement.
+	\item \textbf{Network controllability:} Docker bridge networks support
+	\texttt{tc netem} for precise simulation of ITU-T-referenced abnormal
+	network conditions \cite{R21, R22}.
+	\item \textbf{Portability:} The environment can be deployed on any Linux
+	host with Docker support, lowering replication barriers.
+\end{itemize}
+
+% ============================================================
+\section{Laboratory Environment Design}
+\label{sec:lab}
+% ============================================================
+
+\subsection{System Architecture Overview}
+
+Figure~\ref{fig:system_arch} presents the overall system architecture of the
+laboratory environment. The \texttt{pqc-server} hosts both the \gls{pqc}-enabled
+\gls{tls} 1.3 endpoints and the three-layer defense stack. The \texttt{client}
+drives benchmark measurements and applies \texttt{tc netem} for Phase 1. The
+\texttt{attacker} executes attack scripts in Phase 2.
+
+% ---- DIAGRAM 1: SYSTEM ARCHITECTURE ----
+\begin{figure}[h]
+	\centering
+	\begin{tikzpicture}[
+		font=\small,
+		mybox/.style={
+			draw, rounded corners=4pt, minimum width=3.2cm,
+			minimum height=0.7cm, align=center, fill=white
+		},
+		arrow/.style={-Stealth, thick},
+		dasharrow/.style={-Stealth, thick, dashed, red!70},
+		mylabel/.style={font=\footnotesize\itshape, text=gray!70}
+		]
+		
+		% pqc-server container
+		\draw[draw=blue!60, fill=blue!5, rounded corners=6pt, thick]
+		(-2.5,-2.2) rectangle (2.5,3.2);
+		\node[font=\small\bfseries, text=blue!70] at (0,3.0) {pqc-server};
+		\node[font=\scriptsize\ttfamily, text=gray] at (0,2.7) {Ubuntu 22.04 LTS};
+		\node[mybox, fill=blue!15, draw=blue!50, minimum width=4cm]
+		(nginx) at (0,2.1) {Nginx + OQS-OpenSSL};
+		\node[mybox, fill=green!10, draw=green!50, minimum width=1.5cm]
+		(pqcport) at (-1.2,1.2) {\scriptsize PQC\\:4433};
+		\node[mybox, fill=orange!10, draw=orange!40, minimum width=1.5cm]
+		(classport) at (1.2,1.2) {\scriptsize Classical\\:8443};
+		\node[mybox, fill=red!10, draw=red!40, minimum width=4cm]
+		(xdp) at (0,0.3) {Layer 1: XDP (eBPF/C)};
+		\node[mybox, fill=orange!10, draw=orange!40, minimum width=4cm]
+		(ipt) at (0,-0.5) {Layer 2: iptables};
+		\node[mybox, fill=yellow!15, draw=yellow!60, minimum width=4cm]
+		(sur) at (0,-1.3) {Layer 3: Suricata IDS/IPS};
+		\draw[arrow, blue!50] (nginx) -- (pqcport);
+		\draw[arrow, blue!50] (nginx) -- (classport);
+		\draw[arrow, gray!60] (xdp) -- (ipt);
+		\draw[arrow, gray!60] (ipt) -- (sur);
+		\draw[arrow, gray!60] (sur) -- (nginx);
+		
+		% client container
+		\draw[draw=gray!60, fill=gray!5, rounded corners=6pt, thick]
+		(-8.5,-1.2) rectangle (-4.5,2.8);
+		\node[font=\small\bfseries, text=gray!70] at (-6.5,2.6) {client};
+		\node[font=\scriptsize\ttfamily, text=gray] at (-6.5,2.3) {Ubuntu 22.04 LTS};
+		\node[mybox, minimum width=3.5cm] (bench) at (-6.5,1.6)
+		{Python Benchmark\\Scripts};
+		\node[mybox, minimum width=3.5cm] (tshark) at (-6.5,0.7)
+		{TShark Capture};
+		\node[mybox, minimum width=3.5cm, fill=purple!8, draw=purple!40]
+		(netem) at (-6.5,-0.3) {tc netem\\(Phase 1 only)};
+		
+		% attacker container
+		\draw[draw=red!50, fill=red!5, rounded corners=6pt, thick]
+		(-8.5,-4.0) rectangle (-4.5,-2.2);
+		\node[font=\small\bfseries, text=red!70] at (-6.5,-2.4) {attacker};
+		\node[font=\scriptsize\ttfamily, text=gray] at (-6.5,-2.7) {Ubuntu 22.04 LTS};
+		\node[mybox, minimum width=3.5cm, fill=red!8, draw=red!40]
+		(atk) at (-6.5,-3.3) {Python Attack Scripts\\(Phase 2 only)};
+		
+		% Connections
+		\draw[arrow, blue!60] (bench) --
+		node[above, mylabel]{HTTPS} (pqcport);
+		\draw[arrow, orange!60] (bench) to[bend right=15]
+		node[above, mylabel, pos=0.4]{HTTPS} (classport);
+		\draw[dasharrow] (atk) to[bend left=10]
+		node[below, mylabel]{Attack Traffic} (xdp);
+		
+		% Network label
+		\node[font=\scriptsize, text=blue!60, draw=blue!30,
+		rounded corners, fill=blue!5, inner sep=3pt]
+		at (-3.5,-3.0) {pqc-net (Docker Bridge)};
+		
+	\end{tikzpicture}
+	\caption{Overall System Architecture of the Laboratory Testbed.}
+	\label{fig:system_arch}
+\end{figure}
+
+\subsection{Container Topology}
+
+The laboratory testbed consists of three Docker containers as described in
+Table~\ref{tab:containers}, interconnected via a dedicated Docker bridge network
+(\texttt{pqc-net}). Figure~\ref{fig:docker_topology} illustrates the network
+topology and IP addressing.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabular}{|p{3cm}|p{2.5cm}|p{8cm}|}
+		\hline
+		\textbf{Container} & \textbf{Role} & \textbf{Description} \\ \hline
+		\texttt{pqc-server} & \gls{tls} 1.3 Server &
+		Nginx compiled with \gls{oqs}-OpenSSL; hosts both \gls{pqc} and classical
+		\gls{tls} endpoints on separate ports; hosts the 3-layer defense stack
+		in Phase 3 \\ \hline
+		\texttt{client} & Benchmark Client &
+		Executes Python benchmark scripts; initiates \gls{tls} handshakes;
+		applies \texttt{tc netem} network impairment for Phase 1 scenarios \\ \hline
+		\texttt{attacker} & Attack Client &
+		Executes Python-based attack scripts targeting the server in Phase 2;
+		logically separated from \texttt{client} to prevent interference \\ \hline
+	\end{tabular}
+	\caption{Docker Container Topology of the Laboratory Testbed.}
+	\label{tab:containers}
+\end{table}
+
+% ---- DIAGRAM 2: DOCKER TOPOLOGY ----
+\begin{figure}[h]
+	\centering
+	\begin{tikzpicture}[
+		font=\small,
+		portbox/.style={
+			draw, rounded corners=3pt, minimum width=1.5cm,
+			minimum height=0.5cm, align=center,
+			font=\scriptsize\ttfamily
+		},
+		arrow/.style={-Stealth, thick}
+		]
+		
+		% Network bus
+		\draw[draw=blue!50, line width=2.5pt] (-6.5,-1.5) -- (6.5,-1.5);
+		\node[font=\small\bfseries, text=blue!70] at (0,-1.9)
+		{pqc-net --- Docker Bridge --- 172.20.0.0/24};
+		
+		% pqc-server
+		\draw[draw=blue!60, fill=blue!5, rounded corners=6pt, thick]
+		(-5.8,0.0) rectangle (-1.8,2.8);
+		\node[font=\small\bfseries, text=blue!70] at (-3.8,2.6) {pqc-server};
+		\node[font=\scriptsize\ttfamily, text=gray] at (-3.8,2.3) {172.20.0.2};
+		\node[portbox, fill=green!10, draw=green!50] at (-4.6,1.5) {:4433\\PQC};
+		\node[portbox, fill=orange!10, draw=orange!40] at (-3.0,1.5) {:8443\\Classical};
+		\node[font=\scriptsize, text=gray, align=center] at (-3.8,0.5)
+		{Nginx + OQS\\+ Defense Stack};
+		\draw[arrow, blue!50] (-3.8,0.0) -- (-3.8,-1.5);
+		
+		% client
+		\draw[draw=gray!60, fill=gray!5, rounded corners=6pt, thick]
+		(-1.5,0.0) rectangle (1.5,2.8);
+		\node[font=\small\bfseries, text=gray!70] at (0,2.6) {client};
+		\node[font=\scriptsize\ttfamily, text=gray] at (0,2.3) {172.20.0.3};
+		\node[font=\scriptsize, align=center, text=gray] at (0,1.3)
+		{Python Benchmark\\TShark\\tc netem};
+		\draw[arrow, gray!60] (0,0.0) -- (0,-1.5);
+		
+		% attacker
+		\draw[draw=red!50, fill=red!5, rounded corners=6pt, thick]
+		(1.8,0.0) rectangle (5.8,2.8);
+		\node[font=\small\bfseries, text=red!70] at (3.8,2.6) {attacker};
+		\node[font=\scriptsize\ttfamily, text=gray] at (3.8,2.3) {172.20.0.4};
+		\node[font=\scriptsize, align=center, text=gray] at (3.8,1.3)
+		{Python Attack\\Scripts\\(Phase 2 only)};
+		\draw[arrow, red!50] (3.8,0.0) -- (3.8,-1.5);
+		
+		% tc netem annotation
+		\draw[dashed, purple!60, -Stealth, thick]
+		(0,-1.5) to[bend right=20]
+		node[below, font=\scriptsize\itshape, text=purple!70]
+		{tc netem (Phase 1)} (-3.8,-1.5);
+		
+	\end{tikzpicture}
+	\caption{Docker Container Network Topology (172.20.0.0/24).}
+	\label{fig:docker_topology}
+\end{figure}
+
+All containers run \textbf{Ubuntu 22.04 LTS}. The \texttt{pqc-server} and
+\texttt{client} communicate over \texttt{pqc-net}, whose parameters are controlled
+by \texttt{tc netem} during Phase 1.
+
+\subsection{PQC-Enabled TLS 1.3 Server Configuration}
+
+The \texttt{pqc-server} container runs \textbf{Nginx} compiled against
+\textbf{\gls{oqs}-OpenSSL} --- a fork of OpenSSL 3.x integrating the
+\texttt{liboqs} library \cite{R19} to support \gls{nist} \gls{pqc} algorithms
+within the standard \gls{tls} 1.3 handshake \cite{R5}. Two parallel \gls{tls}
+endpoint profiles are configured:
+
+\begin{itemize}
+	\item \textbf{Classical Profile (port 8443):} \gls{tls} 1.3 with \gls{ecdhe}
+	P-256 key exchange and \gls{rsa}-2048 digital signature certificate.
+	\item \textbf{\gls{pqc} Profile (port 4433):} \gls{tls} 1.3 with Kyber-768
+	\gls{kem} (\gls{mlkem} Level 3 \cite{R3}) and Dilithium-3 digital signature
+	(\gls{mldsa} Level 3 \cite{R4}).
+\end{itemize}
+
+The \texttt{liboqs} library \cite{R19} provides AVX2-accelerated implementations
+for x86-64. \gls{pqc} certificates are generated as Dilithium-3 self-signed
+certificates using \gls{oqs}-OpenSSL command-line tools.
+
+\subsection{Traffic Capture Configuration}
+
+Network traffic is captured using \textbf{TShark} within the \texttt{client}
+container:
+
+\begin{verbatim}
+	tshark -i eth0 -f "tcp port 443" -w capture.pcap
+\end{verbatim}
+
+Post-capture \gls{tls} handshake dissection extracts handshake message sizes,
+record types, and fragmentation information from \texttt{.pcap} files \cite{R6}.
+
+% ============================================================
+\section{Phase 1: Performance Measurement Methodology}
+\label{sec:phase1}
+% ============================================================
+
+\subsection{Novel 13-Metric Performance Framework}
+
+This study introduces a standardized 13-metric performance framework synthesized
+from eleven reference works \cite{R6, R7, R8, R9, R10, R11, R12, R13, R14, R15,
+	R20}, organized into four measurement dimensions as presented in
+Table~\ref{tab:metrics}.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.5}
+	\begin{tabular}{|p{2.5cm}|p{3.5cm}|p{5.5cm}|p{1.5cm}|}
+		\hline
+		\textbf{Dimension} & \textbf{Metric} & \textbf{Description} & \textbf{Unit} \\ \hline
+		\multirow{3}{*}{Computation} &
+		Operation Latency & Execution time for KeyGen, Encaps/Decaps, Sign/Verify & ms \\ \cline{2-4}
+		& \gls{cpu} Cycles & \gls{cpu} cycles per cryptographic operation & cycles/op \\ \cline{2-4}
+		& \gls{cpu} Load & Server \gls{cpu} utilization under concurrent \gls{pqc} requests & \% \\ \hline
+		\multirow{4}{*}{Network} &
+		Public Key Size & Size of transmitted public key & bytes \\ \cline{2-4}
+		& Ciphertext / Signature Size & Size of ciphertext (\gls{mlkem}) or signature (\gls{mldsa}) & bytes \\ \cline{2-4}
+		& Handshake Latency & Total \gls{tls} handshake completion time & ms \\ \cline{2-4}
+		& Fragmentation Rate & Ratio of fragmented packets exceeding \gls{mtu} (1,500 bytes) & \% \\ \hline
+		\multirow{3}{*}{Resource} &
+		Peak \gls{ram} (Heap) & Maximum dynamic memory consumption & MB \\ \cline{2-4}
+		& Stack Usage & Stack memory per cryptographic operation & bytes \\ \cline{2-4}
+		& Power Consumption & Server power draw during \gls{pqc} operations & Watts \\ \hline
+		\multirow{3}{*}{Scalability} &
+		Throughput (\gls{cps}) & Successful \gls{tls} connections per second & conn/s \\ \cline{2-4}
+		& Total Bandwidth & Additional network traffic vs.\ classical algorithms & Mbps \\ \cline{2-4}
+		& Success Rate & Ratio of successful connections under degraded network & \% \\ \hline
+	\end{tabular}
+	\caption{The Proposed 13-Metric Performance Framework, Synthesized from Prior Literature \cite{R6, R9, R11, R12, R14, R15, R20}.}
+	\label{tab:metrics}
+\end{table}
+
+\subsection{Data Collection Methods}
+
+\subsubsection{Computation Metrics}
+
+Operation Latency and \gls{cpu} Cycles are measured using Python benchmark scripts
+invoking the \gls{oqs} Python bindings \cite{R19} to call Kyber-768 and Dilithium-3
+primitive functions (KeyGen, Encapsulate, Decapsulate, Sign, Verify). Each operation
+is executed \textbf{100 times} per measurement session \cite{R9}. \gls{cpu} cycle
+counts are measured via the \texttt{perf\_event} interface, consistent with the
+SUPERCOP methodology \cite{R20}. \gls{cpu} Load is sampled at 100\,ms intervals
+using Python's \texttt{psutil} library.
+
+\subsubsection{Network Metrics}
+
+Handshake Latency is measured as elapsed time from \gls{tls} \texttt{ClientHello}
+to server \texttt{Finished}, extracted from TShark captures \cite{R6}. Public Key
+Size, Ciphertext Size, and Signature Size are extracted by TShark from the
+\texttt{KeyShare} extension and \texttt{CertificateVerify} message \cite{R5}.
+Fragmentation Rate is the ratio of \gls{tcp} segments containing fragmented
+\gls{tls} records to total handshake segments across 100 iterations.
+
+\subsubsection{Resource Metrics}
+
+Peak \gls{ram} is measured using Python's \texttt{tracemalloc} module. Stack Usage
+is recorded via \texttt{resource.RUSAGE\_SELF}. Power Consumption is measured
+using Intel RAPL via the Linux \texttt{powercap} subsystem \cite{R11}.
+
+\subsubsection{Scalability Metrics}
+
+Throughput (\gls{cps}) uses Python's \texttt{asyncio} and \texttt{ssl} modules for
+concurrent \gls{tls} connections. Total Bandwidth is derived from TShark statistics.
+Success Rate is computed across 100 iterations per network scenario.
+
+% ============================================================
+\section{Network Condition Scenarios (Phase 1 Only)}
+\label{sec:network}
+% ============================================================
+
+\subsection{Reference Standards: ITU-T Y.1540 and Y.1541}
+
+Phase 1 network conditions are parameterized in accordance with two ITU-T
+standards. \textbf{ITU-T Y.1540} \cite{R21} defines four fundamental IP packet
+performance parameters: IPTD (IP Packet Transfer Delay), IPDV (IP Packet Delay
+Variation), IPLR (IP Packet Loss Ratio), and IPER (IP Packet Error Ratio).
+\textbf{ITU-T Y.1541} \cite{R22} specifies network performance objectives across
+\gls{qos} classes. This study references \textbf{Class 0} (intra-regional,
+IPTD $\leq$ 100\,ms, IPDV $\leq$ 50\,ms, IPLR $\leq 10^{-3}$) and
+\textbf{Class 1} (standard WAN, IPTD $\leq$ 400\,ms) for Scenarios A and B.
+
+\subsection{Four Measurement Scenarios}
+
+Phase 1 benchmarking is conducted under four network scenarios
+(Table~\ref{tab:scenarios}). Phases 2 and 3 use Scenario 0 exclusively.
+
+\textit{Implementation note:} The \texttt{tc netem} orchestrator applies delay
+and jitter \textbf{symmetrically} to egress and ingress, each receiving half the
+configured value. Input values are therefore set to \textbf{double} the one-way
+IPTD target \cite{R21}.
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.5}
+	\begin{tabular}{|p{2.5cm}|p{1.8cm}|p{1.8cm}|p{1.5cm}|p{3cm}|p{2.5cm}|}
+		\hline
+		\textbf{Scenario} & \textbf{IPTD} & \textbf{IPDV} & \textbf{IPLR} & \textbf{ITU-T Reference} & \textbf{Applied in} \\ \hline
+		Scenario 0 (Control) & $<$ 1\,ms & $\approx$ 0 & 0\% & Docker native & Phase 1, 2 \& 3 \\ \hline
+		Scenario A (Good) & $\approx$ 50\,ms & $\approx$ 10\,ms & 0.1\% & Y.1541 Class 0 \cite{R22} & Phase 1 only \\ \hline
+		Scenario B (WAN) & $\approx$ 200\,ms & $\approx$ 25\,ms & 0.1\% & Y.1541 Class 1 \cite{R22} & Phase 1 only \\ \hline
+		Scenario C (Stress) & $\approx$ 500\,ms & $\approx$ 100\,ms & 1\% & Derived stress & Phase 1 only \\ \hline
+	\end{tabular}
+	\caption{Network Condition Scenarios Referenced to ITU-T Y.1540 \cite{R21} and Y.1541 \cite{R22}.}
+	\label{tab:scenarios}
+\end{table}
+
+\subsection{tc netem Configuration}
+
+\begin{verbatim}
+	# Scenario A — ITU-T Y.1541 Class 0
+	tc qdisc add dev eth0 root netem delay 50ms 10ms loss 0.1%
+	
+	# Scenario B — ITU-T Y.1541 Class 1
+	tc qdisc add dev eth0 root netem delay 200ms 25ms loss 0.1%
+	
+	# Scenario C — Derived stress scenario
+	tc qdisc add dev eth0 root netem delay 500ms 100ms loss 1%
+\end{verbatim}
+
+Total Phase 1 sessions:
+$4\text{ scenarios} \times 2\text{ profiles} \times 100\text{ iterations} = \mathbf{800}$.
+
+% ============================================================
+\section{Phase 2: Attack Simulation Methodology}
+\label{sec:phase2}
+% ============================================================
+
+\subsection{Attack Design Rationale: Resource-Centric Threat Modeling}
+
+The selection of attack vectors follows a \textbf{Resource-Centric Threat Modeling}
+approach, in which each attack vector is chosen to specifically exploit one or more
+of the three \gls{pqc}-specific vulnerabilities: \gls{cpu} computational asymmetry,
+\gls{mtu}-induced fragmentation, and state table exhaustion amplification. All
+attack simulations are conducted under Scenario 0 (Docker native) to isolate the
+\gls{pqc} computational overhead as the sole attack target.
+
+\subsection{Attack Vector 1: Application-Layer HTTP Flood}
+
+\textbf{Target:} Server \gls{cpu} via \gls{mlkem} Encapsulation and \gls{mldsa}
+Signing overhead.
+
+\textbf{Mechanism:} The \texttt{attacker} container executes a Python-based
+\gls{http} flood script using \texttt{asyncio} and \texttt{aiohttp} to generate
+high-volume concurrent \gls{https} GET requests to the \gls{pqc} endpoint.
+Each request triggers a full \gls{tls} 1.3 handshake, forcing \gls{mlkem}
+Encapsulation ($\approx$82,000 \gls{cpu} cycles) and \gls{mldsa} Signing.
+
+\textbf{\gls{pqc}-specific exploitation:} The attacker incurs minimal cost (sending
+a Kyber public key), while the server bears the full computational burden --- a
+severe asymmetry \cite{R6}.
+
+\subsection{Attack Vector 2: Protocol-Based Attacks}
+
+\subsubsection{SYN Flood}
+\textbf{Target:} \gls{tcp} SYN backlog queue. Python's \texttt{scapy} sends
+high-rate SYN packets with randomized source IPs to port 4433 without completing
+the \gls{tcp} handshake. \gls{pqc}-\gls{tls} handshakes occupy the backlog
+longer due to larger messages \cite{R7}.
+
+\subsubsection{PUSH-ACK Flood}
+\textbf{Target:} Suricata state table and \gls{cpu}. \texttt{scapy} sends
+high-volume \gls{tcp} PUSH+ACK packets with randomized sequence numbers belonging
+to no active session, forcing Suricata to perform futile connection table lookups
+\cite{R16}.
+
+\subsubsection{TLS Handshake Flood}
+\textbf{Target:} Server \gls{cpu} and \gls{ram}. Python's \texttt{asyncio} and
+\texttt{ssl} initiate large numbers of concurrent \gls{tls} 1.3 handshakes against
+the \gls{pqc} endpoint, deliberately aborting each handshake after the server
+completes its expensive \gls{mlkem} Encapsulation and \gls{mldsa} Signing but
+before sending the client \texttt{Finished} message --- wasting all server-side
+computation \cite{R6}.
+
+\subsection{Attack Vector 3: Low-and-Slow Attacks}
+
+\subsubsection{SlowLoris Attack}
+\textbf{Target:} Nginx worker thread pool. A Python SlowLoris implementation opens
+large numbers of \gls{https} connections and sends incomplete \gls{http} request
+headers at intervals just below Nginx's keep-alive timeout, keeping connections
+open indefinitely. Each connection first incurs a \gls{pqc}-\gls{tls} handshake,
+amplifying \gls{cpu} and \gls{ram} consumption \cite{R6}.
+
+\subsubsection{HTTP Fragmentation Attack}
+\textbf{Target:} \gls{tcp} reassembly buffer and Suricata reassembly memory.
+\texttt{scapy} sends \gls{http} payloads as maximally small \gls{tcp} segments
+(1--2 bytes), arriving just before timeout. This exploits the mandatory
+fragmentation of \gls{pqc} data structures (Kyber: 1,184 bytes, Dilithium: 3,293
+bytes $>$ \gls{mtu} 1,500 bytes), flooding Suricata's reassembly engine \cite{R8}.
+
+\subsection{Attack Vector 4: Volumetric DNS Amplification}
+
+\textbf{Target:} Network bandwidth (comparative baseline). \texttt{scapy} sends
+\gls{dns} queries with the victim's IP spoofed as source to open resolvers,
+generating amplified inbound traffic (28--54$\times$ amplification factor
+\cite{R16}). This attack serves as a baseline to demonstrate \gls{xdp}'s
+volumetric filtering capability and to contrast bandwidth-based attacks with
+the \gls{cpu}-based application-layer attacks that are more severe for \gls{pqc}
+systems.
+
+\subsection{Attack Evaluation Metrics}
+
+\begin{itemize}
+	\item \textbf{Server \gls{cpu} utilization (\%)} during attack
+	\item \textbf{Server \gls{ram} consumption (MB)} during attack
+	\item \textbf{\gls{tls} handshake success rate (\%)} for legitimate clients
+	\item \textbf{Handshake latency degradation (ms)} vs.\ baseline
+	\item \textbf{Server availability} (binary: responsive / unresponsive)
+\end{itemize}
+
+% ============================================================
+\section{Phase 3: Defense Architecture Methodology}
+\label{sec:phase3}
+% ============================================================
+
+\subsection{Defense Architecture Overview}
+
+The proposed defense architecture consists of three sequential layers illustrated
+in Figure~\ref{fig:defense_layers} and summarized in Table~\ref{tab:defense_layers}.
+The design follows a \textbf{defense-in-depth} principle: each layer handles the
+attack types it processes most efficiently and forwards remaining traffic downstream.
+
+% ---- DIAGRAM 4: THREE-LAYER DEFENSE ----
+\begin{figure}[h]
+	\centering
+	\begin{tikzpicture}[
+		font=\small,
+		layerbox/.style={
+			draw, rounded corners=5pt,
+			minimum width=10cm, minimum height=1.5cm,
+			align=center, thick, text width=9.5cm
+		},
+		arrow/.style={-Stealth, thick, line width=1.2pt},
+		droparrow/.style={-Stealth, thick, red!70, dashed},
+		passarrow/.style={-Stealth, thick, green!60}
+		]
+		
+		\node[font=\small\bfseries] at (0,6.5) {Incoming Network Traffic};
+		\draw[arrow, black!70] (0,6.2) -- (0,5.5);
+		
+		% Layer 1
+		\node[layerbox, fill=red!8, draw=red!50] (xdp) at (0,4.7) {
+			\textbf{Layer 1 --- XDP (eXpress Data Path)}\\
+			\scriptsize Kernel-level -- Pre sk\_buff -- Hundreds of Mpps\\
+			\textit{Handles: DNS Amplification, high-rate SYN Flood, IP blacklist}
+		};
+		\draw[droparrow] (3.5,4.7) -- (5.8,4.7)
+		node[right, font=\scriptsize, text=red!70, align=left]
+		{\textbf{XDP\_DROP} -- Volumetric attacks};
+		\draw[passarrow] (0,3.9) -- (0,3.3)
+		node[right, font=\scriptsize, text=green!60, pos=0.5]
+		{XDP\_PASS};
+		
+		% Layer 2
+		\node[layerbox, fill=orange!8, draw=orange!50] (ipt) at (0,2.5) {
+			\textbf{Layer 2 --- iptables (Netfilter)}\\
+			\scriptsize Kernel-level -- Stateful conntrack -- L3/L4\\
+			\textit{Handles: SYN Flood, PUSH-ACK Flood, connection rate limits}
+		};
+		\draw[droparrow] (3.5,2.5) -- (5.8,2.5)
+		node[right, font=\scriptsize, text=red!70, align=left]
+		{\textbf{DROP} -- Protocol attacks};
+		\draw[passarrow] (0,1.7) -- (0,1.1)
+		node[right, font=\scriptsize, text=green!60, pos=0.5]
+		{ACCEPT};
+		
+		% Layer 3
+		\node[layerbox, fill=yellow!8, draw=yellow!60] (sur) at (0,0.3) {
+			\textbf{Layer 3 --- Suricata IDS/IPS}\\
+			\scriptsize User-space -- DPI -- Custom PQC signatures\\
+			\textit{Handles: HTTP Flood, TLS HS Flood, SlowLoris, HTTP Fragmentation}
+		};
+		\draw[droparrow] (3.5,0.3) -- (5.8,0.3)
+		node[right, font=\scriptsize, text=red!70, align=left]
+		{\textbf{DROP/REJECT} -- App-layer attacks};
+		\draw[passarrow] (0,-0.5) -- (0,-1.1)
+		node[right, font=\scriptsize, text=green!60, pos=0.5]
+		{Legitimate traffic};
+		
+		% Nginx
+		\node[draw, rounded corners=5pt, minimum width=10cm,
+		minimum height=0.8cm, fill=blue!10, draw=blue!50, thick]
+		at (0,-1.6) {\textbf{Nginx + OQS-OpenSSL (PQC-TLS 1.3 Server)}};
+		
+		% Side labels
+		\node[font=\scriptsize\bfseries, text=red!60, rotate=90]
+		at (-6.5,4.7) {Kernel};
+		\node[font=\scriptsize\bfseries, text=orange!60, rotate=90]
+		at (-6.5,2.5) {Kernel};
+		\node[font=\scriptsize\bfseries, text=gray!60, rotate=90]
+		at (-6.5,0.3) {User-space};
+		
+	\end{tikzpicture}
+	\caption{Three-Layer Defense Architecture: Traffic Flow and Attack Handling by Layer.}
+	\label{fig:defense_layers}
+\end{figure}
+
+\begin{table}[h]
+	\centering
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabular}{|p{1cm}|p{2.5cm}|p{2.8cm}|p{3.2cm}|p{3.5cm}|}
+		\hline
+		\textbf{Layer} & \textbf{Component} & \textbf{Network Level} & \textbf{Primary Function} & \textbf{Attack Vectors Handled} \\ \hline
+		1 & \gls{xdp} (C/\gls{ebpf}) & Kernel (pre-stack) & Line-rate filtering, IP rate limiting & DNS Amplification, volumetric SYN Flood \\ \hline
+		2 & iptables & Kernel (Netfilter) & Stateful L3/L4 control & SYN Flood, PUSH-ACK Flood, rate abuse \\ \hline
+		3 & Suricata \gls{ids}/\gls{ips} & User-space (L7) & \gls{dpi}, custom \gls{pqc} rules & HTTP Flood, TLS HS Flood, SlowLoris, HTTP Fragmentation \\ \hline
+	\end{tabular}
+	\caption{Three-Layer Defense Architecture Component Summary.}
+	\label{tab:defense_layers}
+\end{table}
+
+\subsection{Layer 1: XDP Implementation}
+
+\gls{xdp} programs are written in C and compiled to \gls{ebpf} bytecode using
+\texttt{clang} with \texttt{libbpf} \cite{R17}. The program is attached to the
+server's network interface in native \gls{xdp} mode and implements:
+
+\begin{enumerate}
+	\item \textbf{IP blacklist check:} Packets from blacklisted IPs are immediately
+	dropped (\texttt{XDP\_DROP}) via an \gls{ebpf} hash map lookup.
+	\item \textbf{Per-IP rate limiting:} An \gls{ebpf} hash map tracks packet
+	counts per source IP per second; IPs exceeding a threshold are auto-blacklisted.
+	\item \textbf{Protocol filtering:} Non-\gls{tcp}/\gls{udp} and malformed packets
+	are dropped.
+	\item \textbf{Pass-through:} Compliant packets are forwarded
+	(\texttt{XDP\_PASS}).
+\end{enumerate}
+
+\subsection{Layer 2: iptables Configuration}
+
+Key iptables rules for \gls{pqc}-\gls{tls} protection:
+
+\begin{verbatim}
+	# SYN rate limiting per source IP
+	iptables -A INPUT -p tcp --syn -m hashlimit \
+	--hashlimit-name syn_limit --hashlimit-above 100/sec \
+	--hashlimit-burst 200 --hashlimit-mode srcip -j DROP
+	
+	# Per-IP connection limit
+	iptables -A INPUT -p tcp --syn -m connlimit \
+	--connlimit-above 20 --connlimit-mask 32 -j DROP
+	
+	# PUSH-ACK flood mitigation
+	iptables -A INPUT -p tcp --tcp-flags ACK,PSH ACK,PSH \
+	-m conntrack --ctstate INVALID -j DROP
+	
+	# PQC endpoint connection rate limit
+	iptables -A INPUT -p tcp --dport 4433 -m conntrack \
+	--ctstate NEW -m hashlimit --hashlimit-name new_conn \
+	--hashlimit-above 50/sec --hashlimit-mode srcip -j DROP
+\end{verbatim}
+
+\subsection{Layer 3: Suricata IDS/IPS with Custom PQC Rules}
+
+Suricata 7.x \cite{R18} is deployed in IPS mode via \texttt{nfqueue}. Four
+custom rules are developed for \gls{pqc}-specific traffic detection:
+
+\begin{verbatim}
+	# Rule 1: PQC TLS Handshake Flood (oversized ClientHello)
+	alert tls any any -> $HOME_NET 4433 (
+	msg:"PQC TLS Handshake Flood - Oversized ClientHello";
+	tls.version:1.3; dsize:>1200;
+	threshold: type both, track by_src, count 100, seconds 10;
+	sid:1000001; rev:1;)
+	
+	# Rule 2: Abnormal session initiation rate
+	alert tcp any any -> $HOME_NET 4433 (
+	msg:"PQC TLS - Abnormal Session Initiation Rate";
+	flags:S;
+	threshold: type threshold, track by_src, count 50, seconds 5;
+	sid:1000002; rev:1;)
+	
+	# Rule 3: SlowLoris detection
+	alert http any any -> $HOME_NET 4433 (
+	msg:"SlowLoris Attack - Incomplete HTTP Header";
+	http.method; content:"GET";
+	detection_filter: track by_src, count 20, seconds 60;
+	sid:1000003; rev:1;)
+	
+	# Rule 4: HTTP Fragmentation / PQC reassembly exhaustion
+	alert tcp any any -> $HOME_NET 4433 (
+	msg:"HTTP Fragmentation - PQC Reassembly Exhaustion";
+	dsize:<10; flags:PA;
+	threshold: type both, track by_src, count 200, seconds 10;
+	sid:1000004; rev:1;)
+\end{verbatim}
+
+\subsection{Defense Evaluation Metrics}
+
+\begin{itemize}
+	\item \textbf{Detection Rate (\%):} Attack events correctly identified by Suricata.
+	\item \textbf{False Positive Rate (\%):} Legitimate connections incorrectly flagged.
+	\item \textbf{Mitigation Rate (\%):} Attack traffic successfully blocked.
+	\item \textbf{Legitimate Traffic Impact (\%):} Degradation in legitimate connection success rate.
+	\item \textbf{Defense \gls{cpu} Overhead (\%):} Additional \gls{cpu} from the defense stack.
+\end{itemize}
+
+% ============================================================
+\section{Data Analysis Techniques}
+\label{sec:analysis}
+% ============================================================
+
+\subsection{Statistical Descriptors}
+
+For each metric and scenario, the following descriptors are computed from 100
+measurement iterations \cite{R20, R6}:
+
+\begin{itemize}
+	\item \textbf{Median}: Primary reported value; robust to outliers.
+	\item \textbf{Mean}: Secondary for normally distributed metrics.
+	\item \textbf{Standard Deviation}: Measurement stability.
+	\item \textbf{95th Percentile (P95)}: Worst-case tail-latency \cite{R8}.
+\end{itemize}
+
+\subsection{Performance Overhead Quantification}
+
+\begin{equation}
+	\text{Overhead}(\%) =
+	\frac{\text{Metric}_{\text{PQC}} - \text{Metric}_{\text{Classical}}}
+	{\text{Metric}_{\text{Classical}}} \times 100
+	\label{eq:overhead}
+\end{equation}
+
+Computed for all 13 metrics under all four network scenarios \cite{R6, R9}.
+Scenario B (WAN Standard, ITU-T Class 1) is the primary reporting scenario as it
+most closely approximates real-world Internet conditions \cite{R7, R10}.
+
+% ============================================================
+\section{Limitations of the Methodology}
+\label{sec:limitations}
+% ============================================================
+
+\begin{itemize}
+	\item \textbf{Virtualized environment:} Docker containers share the host
+	kernel, introducing timing non-determinism. This overhead is consistent across
+	both profiles, preserving relative comparison validity \cite{R13}.
+	\item \textbf{Single hardware platform:} Results may differ on platforms with
+	different \gls{cpu} microarchitectures \cite{R12}.
+	\item \textbf{Security level coverage:} Only \gls{nist} Level 3 is evaluated
+	\cite{R14, R15}.
+	\item \textbf{Power measurement granularity:} Intel RAPL cannot isolate
+	\gls{pqc}-exclusive energy consumption \cite{R11}.
+	\item \textbf{Attack simulation scale:} Attacks originate from a single
+	container; real-world botnet-scale diversity is not replicated \cite{R16}.
+	\item \textbf{Hybrid mode not evaluated:} Hybrid classical-\gls{pqc}
+	configurations are not included \cite{R10}.
+	\item \textbf{Network model scope:} ITU-T Y.1541 \cite{R22} scenarios cover
+	delay, jitter, and loss only; bandwidth throttling is not a primary baseline
+	parameter.
+\end{itemize}
